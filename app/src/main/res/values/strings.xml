@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">Connecto Plus</string>
+    <string name="tagline">कनेक्ट • संवाद • समुदाय</string>
+    <string name="voice_channel_name">Connecto Plus Voice Rooms</string>
+    <string name="voice_channel_desc">Active moderated voice room audio session</string>
+    <string name="voice_service_title">कनेक्टो प्लस वॉइस रूम सक्रिय है</string>
+    <string name="voice_service_body">माइक्रोफ़ोन ऑडियो सत्र चल रहा है</string>
+</resources>

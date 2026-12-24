@@ -1,0 +1,549 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             'email_verified' in request.auth.token &&
+             request.auth.token.email_verified == true &&
+             'email' in request.auth.token &&
+             request.auth.token.email == 'purtipurti150@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isCommunityModerator(communityId) {
+      return isSignedIn() &&
+             isValidId(communityId) &&
+             exists(/databases/$(database)/documents/communities/$(communityId)) &&
+             (
+               get(/databases/$(database)/documents/communities/$(communityId)).data.ownerId == request.auth.uid ||
+               request.auth.uid in get(/databases/$(database)/documents/communities/$(communityId)).data.moderatorUids
+             );
+    }
+
+    function isNonBannedCommunityMember(communityId) {
+      return isSignedIn() &&
+             isValidId(communityId) &&
+             exists(/databases/$(database)/documents/community_members/$(communityId + '_' + request.auth.uid)) &&
+             get(/databases/$(database)/documents/community_members/$(communityId + '_' + request.auth.uid)).data.status != 'banned';
+    }
+
+    function isPublicCommunity(communityId) {
+      return isSignedIn() &&
+             isValidId(communityId) &&
+             exists(/databases/$(database)/documents/communities/$(communityId)) &&
+             get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public';
+    }
+
+    function isRoomModerator(roomId) {
+      return isSignedIn() &&
+             isValidId(roomId) &&
+             exists(/databases/$(database)/documents/voice_rooms/$(roomId)) &&
+             (
+               get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.hostId == request.auth.uid ||
+               request.auth.uid in get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.moderatorUids
+             );
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+
+    function isValidAdminRecord(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.handle is string && data.handle.size() >= 3 && data.handle.size() <= 32 &&
+             data.handle.matches('^[a-zA-Z0-9_]+$') &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+             data.avatarKey is string && data.avatarKey.size() >= 1 && data.avatarKey.size() <= 64 &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 240)) &&
+             data.bioVisible is bool &&
+             data.ageConfirmed is bool &&
+             data.language in ['hi', 'en'] &&
+             (!('interests' in data) || (data.interests is list && data.interests.size() <= 8 && (data.interests.size() == 0 || data.interests[0] is string))) &&
+             data.profileCompleted is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidUserPrivateSettings(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.notifyCommunities is bool &&
+             data.notifyMessages is bool &&
+             data.notifyModeration is bool &&
+             data.allowVoiceInvites is bool &&
+             data.discoverableInCommunities is bool &&
+             data.blockedUserIds is list && data.blockedUserIds.size() <= 50 &&
+             (data.blockedUserIds.size() == 0 || data.blockedUserIds[0] is string) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommunity(data) {
+      return data.ownerId is string && isValidId(data.ownerId) &&
+             data.nameHi is string && data.nameHi.size() >= 2 && data.nameHi.size() <= 80 &&
+             data.nameEn is string && data.nameEn.size() >= 2 && data.nameEn.size() <= 80 &&
+             data.descriptionHi is string && data.descriptionHi.size() >= 4 && data.descriptionHi.size() <= 500 &&
+             data.descriptionEn is string && data.descriptionEn.size() >= 4 && data.descriptionEn.size() <= 500 &&
+             data.category is string && data.category.size() >= 2 && data.category.size() <= 40 &&
+             data.visibility in ['public', 'private'] &&
+             data.status in ['active', 'suspended'] &&
+             data.bannerKey is string && data.bannerKey.size() >= 1 && data.bannerKey.size() <= 64 &&
+             data.memberCount is int && data.memberCount >= 0 && data.memberCount <= 1000000 &&
+             data.moderatorUids is list && data.moderatorUids.size() <= 20 &&
+             (data.moderatorUids.size() == 0 || data.moderatorUids[0] is string) &&
+             (!('guidelinesHi' in data) || (data.guidelinesHi is string && data.guidelinesHi.size() <= 600)) &&
+             (!('guidelinesEn' in data) || (data.guidelinesEn is string && data.guidelinesEn.size() <= 600)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCommunityMember(data) {
+      return data.communityId is string && isValidId(data.communityId) &&
+             data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+             data.handle is string && data.handle.size() >= 3 && data.handle.size() <= 32 &&
+             data.avatarKey is string && data.avatarKey.size() >= 1 && data.avatarKey.size() <= 64 &&
+             data.role in ['owner', 'moderator', 'member'] &&
+             data.status in ['active', 'muted', 'banned'] &&
+             data.joinedAt is timestamp && data.joinedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMessage(data) {
+      return data.communityId is string && isValidId(data.communityId) &&
+             data.senderId is string && isValidId(data.senderId) &&
+             data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 60 &&
+             data.senderAvatarKey is string && data.senderAvatarKey.size() >= 1 && data.senderAvatarKey.size() <= 64 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+             data.messageType in ['text', 'system'] &&
+             data.status in ['active', 'removed'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVoiceRoom(data) {
+      return data.communityId is string && isValidId(data.communityId) &&
+             data.hostId is string && isValidId(data.hostId) &&
+             data.hostName is string && data.hostName.size() >= 2 && data.hostName.size() <= 60 &&
+             data.titleHi is string && data.titleHi.size() >= 2 && data.titleHi.size() <= 100 &&
+             data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 100 &&
+             (!('topicHi' in data) || (data.topicHi is string && data.topicHi.size() <= 240)) &&
+             (!('topicEn' in data) || (data.topicEn is string && data.topicEn.size() <= 240)) &&
+             data.status in ['live', 'scheduled', 'ended'] &&
+             data.locked is bool &&
+             data.speakerLimit is int && data.speakerLimit >= 1 && data.speakerLimit <= 12 &&
+             data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 5000 &&
+             data.moderatorUids is list && data.moderatorUids.size() <= 10 &&
+             (data.moderatorUids.size() == 0 || data.moderatorUids[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidVoiceParticipant(data) {
+      return data.roomId is string && isValidId(data.roomId) &&
+             data.userId is string && isValidId(data.userId) &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 60 &&
+             data.avatarKey is string && data.avatarKey.size() >= 1 && data.avatarKey.size() <= 64 &&
+             data.role in ['host', 'moderator', 'speaker', 'listener'] &&
+             data.muted is bool &&
+             data.handRaised is bool &&
+             data.speaking is bool &&
+             data.joinedAt is timestamp && data.joinedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && isValidId(data.userId) &&
+             data.category in ['community', 'message', 'moderation'] &&
+             data.titleHi is string && data.titleHi.size() >= 1 && data.titleHi.size() <= 120 &&
+             data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120 &&
+             data.bodyHi is string && data.bodyHi.size() >= 1 && data.bodyHi.size() <= 400 &&
+             data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 400 &&
+             data.read is bool &&
+             (!('targetType' in data) || (data.targetType is string && data.targetType.size() <= 40)) &&
+             (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidReport(data) {
+      return data.reporterId is string && isValidId(data.reporterId) &&
+             data.targetType in ['user', 'message', 'community', 'voice_room'] &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             (!('communityId' in data) || (data.communityId is string && data.communityId.size() <= 128)) &&
+             data.reason in ['spam', 'harassment', 'hate_speech', 'misinformation', 'unsafe_content', 'other'] &&
+             data.details is string && data.details.size() >= 3 && data.details.size() <= 600 &&
+             data.status in ['pending', 'reviewing', 'resolved', 'dismissed'] &&
+             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidModerationAction(data) {
+      return data.moderatorId is string && isValidId(data.moderatorId) &&
+             data.moderatorName is string && data.moderatorName.size() >= 2 && data.moderatorName.size() <= 60 &&
+             data.targetType is string && data.targetType.size() >= 2 && data.targetType.size() <= 40 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             (!('communityId' in data) || (data.communityId is string && data.communityId.size() <= 128)) &&
+             data.actionType in ['warn', 'mute', 'remove_message', 'suspend_room', 'ban_user', 'dismiss_report'] &&
+             data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 400 &&
+             (!('reportId' in data) || (data.reportId is string && data.reportId.size() <= 128)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrappedAdmin();
+      allow create: if isSignedIn() && isValidId(userId) &&
+                       isValidAdminRecord(incoming()) &&
+                       (isBootstrappedAdmin() && request.auth.uid == userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'email', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'email', 'createdAt']);
+      allow update, delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    // Strictly owner-only user profiles and private settings
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() && isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'handle', 'displayName', 'avatarKey', 'bioVisible', 'ageConfirmed', 'language', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'handle', 'displayName', 'avatarKey', 'bio', 'bioVisible', 'ageConfirmed', 'language', 'interests', 'profileCompleted', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() && isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['handle', 'displayName', 'avatarKey', 'bio', 'bioVisible', 'ageConfirmed', 'language', 'interests', 'profileCompleted', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /private/{settingId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(settingId) && request.auth.uid == userId;
+        allow list: if isSignedIn() && request.auth.uid == userId;
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(settingId) &&
+                         request.auth.uid == userId &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'notifyCommunities', 'notifyMessages', 'notifyModeration', 'allowVoiceInvites', 'discoverableInCommunities', 'blockedUserIds', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'email', 'notifyCommunities', 'notifyMessages', 'notifyModeration', 'allowVoiceInvites', 'discoverableInCommunities', 'blockedUserIds', 'updatedAt']) &&
+                         isValidUserPrivateSettings(incoming());
+        allow update: if isSignedIn() && isValidId(userId) && isValidId(settingId) &&
+                         request.auth.uid == userId &&
+                         isValidUserPrivateSettings(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['email', 'notifyCommunities', 'notifyMessages', 'notifyModeration', 'allowVoiceInvites', 'discoverableInCommunities', 'blockedUserIds', 'updatedAt']);
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(settingId) && request.auth.uid == userId;
+      }
+    }
+
+    match /communities/{communityId} {
+      allow get: if isSignedIn() && isValidId(communityId) &&
+                    (resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.visibility == 'public' || resource.data.ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(communityId) &&
+                       incoming().ownerId == request.auth.uid &&
+                       incoming().status == 'active' &&
+                       incoming().memberCount == 1 &&
+                       incoming().keys().hasAll(['ownerId', 'nameHi', 'nameEn', 'descriptionHi', 'descriptionEn', 'category', 'visibility', 'status', 'bannerKey', 'memberCount', 'moderatorUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['ownerId', 'nameHi', 'nameEn', 'descriptionHi', 'descriptionEn', 'category', 'visibility', 'status', 'bannerKey', 'memberCount', 'moderatorUids', 'guidelinesHi', 'guidelinesEn', 'createdAt', 'updatedAt']) &&
+                       isValidCommunity(incoming());
+
+      allow update: if isSignedIn() && isValidId(communityId) &&
+                       isValidCommunity(incoming()) &&
+                       incoming().ownerId == existing().ownerId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().ownerId == request.auth.uid &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['nameHi', 'nameEn', 'descriptionHi', 'descriptionEn', 'category', 'visibility', 'status', 'bannerKey', 'moderatorUids', 'guidelinesHi', 'guidelinesEn', 'memberCount', 'updatedAt'])) ||
+                         (request.auth.uid in existing().moderatorUids &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['descriptionHi', 'descriptionEn', 'guidelinesHi', 'guidelinesEn', 'status', 'updatedAt'])) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt']) &&
+                          (
+                            (incoming().memberCount == existing().memberCount + 1 &&
+                             !exists(/databases/$(database)/documents/community_members/$(communityId + '_' + request.auth.uid)) &&
+                             existsAfter(/databases/$(database)/documents/community_members/$(communityId + '_' + request.auth.uid))) ||
+                            (incoming().memberCount == existing().memberCount - 1 &&
+                             exists(/databases/$(database)/documents/community_members/$(communityId + '_' + request.auth.uid)) &&
+                             !existsAfter(/databases/$(database)/documents/community_members/$(communityId + '_' + request.auth.uid)))
+                          ))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(communityId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    match /community_members/{membershipId} {
+      allow get: if isSignedIn() && isValidId(membershipId) &&
+                    (resource.data.userId == request.auth.uid ||
+                     isAdmin() ||
+                     (resource.data.status == 'active' &&
+                      (isPublicCommunity(resource.data.communityId) || isNonBannedCommunityMember(resource.data.communityId))));
+      allow list: if isSignedIn() &&
+                     (resource.data.userId == request.auth.uid ||
+                      isAdmin() ||
+                      (resource.data.status == 'active' &&
+                       (isPublicCommunity(resource.data.communityId) || isNonBannedCommunityMember(resource.data.communityId))));
+
+      allow create: if isSignedIn() && isValidId(membershipId) &&
+                       incoming().userId == request.auth.uid &&
+                       membershipId == incoming().communityId + '_' + request.auth.uid &&
+                       incoming().status == 'active' &&
+                       incoming().keys().hasAll(['communityId', 'userId', 'displayName', 'handle', 'avatarKey', 'role', 'status', 'joinedAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['communityId', 'userId', 'displayName', 'handle', 'avatarKey', 'role', 'status', 'joinedAt', 'updatedAt']) &&
+                       isValidCommunityMember(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/communities/$(incoming().communityId)) &&
+                       getAfter(/databases/$(database)/documents/communities/$(incoming().communityId)).data.status == 'active' &&
+                       (
+                         incoming().role == 'member' ||
+                         (incoming().role == 'owner' && getAfter(/databases/$(database)/documents/communities/$(incoming().communityId)).data.ownerId == request.auth.uid)
+                       );
+
+      allow update: if isSignedIn() && isValidId(membershipId) &&
+                       isValidCommunityMember(incoming()) &&
+                       incoming().communityId == existing().communityId &&
+                       incoming().userId == existing().userId &&
+                       incoming().joinedAt == existing().joinedAt && (
+                         isAdmin() ||
+                         (isCommunityModerator(existing().communityId) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['role', 'status', 'updatedAt'])) ||
+                         (request.auth.uid == existing().userId &&
+                          existing().status != 'banned' &&
+                          incoming().role == existing().role &&
+                          incoming().status == existing().status &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'handle', 'avatarKey', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(membershipId) &&
+                       (existing().userId == request.auth.uid || isCommunityModerator(existing().communityId) || isAdmin());
+    }
+
+    match /messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) &&
+                    (isAdmin() ||
+                     resource.data.senderId == request.auth.uid ||
+                     (resource.data.status == 'active' && isNonBannedCommunityMember(resource.data.communityId)));
+      allow list: if isSignedIn() &&
+                     (isAdmin() ||
+                      resource.data.senderId == request.auth.uid ||
+                      (resource.data.status == 'active' && isNonBannedCommunityMember(resource.data.communityId)));
+
+      allow create: if isSignedIn() && isValidId(messageId) &&
+                       incoming().senderId == request.auth.uid &&
+                       incoming().status == 'active' &&
+                       incoming().keys().hasAll(['communityId', 'senderId', 'senderName', 'senderAvatarKey', 'text', 'messageType', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['communityId', 'senderId', 'senderName', 'senderAvatarKey', 'text', 'messageType', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidMessage(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/communities/$(incoming().communityId)) &&
+                       existsAfter(/databases/$(database)/documents/community_members/$(incoming().communityId + '_' + request.auth.uid)) &&
+                       getAfter(/databases/$(database)/documents/community_members/$(incoming().communityId + '_' + request.auth.uid)).data.status == 'active';
+
+      allow update: if isSignedIn() && isValidId(messageId) &&
+                       isValidMessage(incoming()) &&
+                       incoming().communityId == existing().communityId &&
+                       incoming().senderId == existing().senderId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+                       incoming().status == 'removed' && (
+                         isAdmin() ||
+                         existing().senderId == request.auth.uid ||
+                         isCommunityModerator(existing().communityId)
+                       );
+
+      allow delete: if isSignedIn() && isValidId(messageId) &&
+                       (existing().senderId == request.auth.uid || isAdmin());
+    }
+
+    match /voice_rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId) &&
+                    (resource.data.status in ['live', 'scheduled', 'ended'] || resource.data.hostId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.status in ['live', 'scheduled'] || resource.data.hostId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(roomId) &&
+                       incoming().hostId == request.auth.uid &&
+                       incoming().status in ['live', 'scheduled'] &&
+                       incoming().keys().hasAll(['communityId', 'hostId', 'hostName', 'titleHi', 'titleEn', 'status', 'locked', 'speakerLimit', 'participantCount', 'moderatorUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['communityId', 'hostId', 'hostName', 'titleHi', 'titleEn', 'topicHi', 'topicEn', 'status', 'locked', 'speakerLimit', 'participantCount', 'moderatorUids', 'createdAt', 'updatedAt']) &&
+                       isValidVoiceRoom(incoming()) &&
+                       existsAfter(/databases/$(database)/documents/communities/$(incoming().communityId));
+
+      allow update: if isSignedIn() && isValidId(roomId) &&
+                       isValidVoiceRoom(incoming()) &&
+                       incoming().communityId == existing().communityId &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().createdAt == existing().createdAt && (
+                         isAdmin() ||
+                         (existing().status != 'ended' && (
+                           (existing().hostId == request.auth.uid &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['titleHi', 'titleEn', 'topicHi', 'topicEn', 'status', 'locked', 'speakerLimit', 'participantCount', 'moderatorUids', 'updatedAt'])) ||
+                           (request.auth.uid in existing().moderatorUids &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['locked', 'status', 'participantCount', 'updatedAt'])) ||
+                           (incoming().diff(existing()).affectedKeys().hasOnly(['participantCount', 'updatedAt']) &&
+                            (
+                              (incoming().participantCount == existing().participantCount + 1 &&
+                               !exists(/databases/$(database)/documents/voice_rooms/$(roomId)/participants/$(request.auth.uid)) &&
+                               existsAfter(/databases/$(database)/documents/voice_rooms/$(roomId)/participants/$(request.auth.uid))) ||
+                              (incoming().participantCount == existing().participantCount - 1 &&
+                               exists(/databases/$(database)/documents/voice_rooms/$(roomId)/participants/$(request.auth.uid)) &&
+                               !existsAfter(/databases/$(database)/documents/voice_rooms/$(roomId)/participants/$(request.auth.uid)))
+                            ))
+                         ))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && (existing().hostId == request.auth.uid || isAdmin());
+
+      match /participants/{participantUid} {
+        allow get: if isSignedIn() && isValidId(roomId) && isValidId(participantUid) &&
+                      (request.auth.uid == participantUid ||
+                       isRoomModerator(roomId) ||
+                       isAdmin() ||
+                       (exists(/databases/$(database)/documents/voice_rooms/$(roomId)) &&
+                        get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.status in ['live', 'scheduled']));
+        allow list: if isSignedIn() &&
+                       (request.auth.uid == resource.data.userId ||
+                        isRoomModerator(roomId) ||
+                        isAdmin() ||
+                        (exists(/databases/$(database)/documents/voice_rooms/$(roomId)) &&
+                         get(/databases/$(database)/documents/voice_rooms/$(roomId)).data.status in ['live', 'scheduled']));
+
+        allow create: if isSignedIn() && isValidId(roomId) && isValidId(participantUid) &&
+                         participantUid == request.auth.uid &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().roomId == roomId &&
+                         incoming().keys().hasAll(['roomId', 'userId', 'displayName', 'avatarKey', 'role', 'muted', 'handRaised', 'speaking', 'joinedAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'userId', 'displayName', 'avatarKey', 'role', 'muted', 'handRaised', 'speaking', 'joinedAt', 'updatedAt']) &&
+                         isValidVoiceParticipant(incoming()) &&
+                         existsAfter(/databases/$(database)/documents/voice_rooms/$(roomId)) &&
+                         getAfter(/databases/$(database)/documents/voice_rooms/$(roomId)).data.status in ['live', 'scheduled'] &&
+                         (
+                           (incoming().role == 'listener' &&
+                            incoming().muted == true &&
+                            getAfter(/databases/$(database)/documents/voice_rooms/$(roomId)).data.locked == false) ||
+                           (incoming().role == 'host' &&
+                            getAfter(/databases/$(database)/documents/voice_rooms/$(roomId)).data.hostId == request.auth.uid)
+                         );
+
+        allow update: if isSignedIn() && isValidId(roomId) && isValidId(participantUid) &&
+                         isValidVoiceParticipant(incoming()) &&
+                         incoming().roomId == existing().roomId &&
+                         incoming().userId == existing().userId &&
+                         incoming().joinedAt == existing().joinedAt && (
+                           isAdmin() ||
+                           (isRoomModerator(roomId) &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['role', 'muted', 'handRaised', 'speaking', 'updatedAt'])) ||
+                           (request.auth.uid == participantUid &&
+                            incoming().role == existing().role &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['muted', 'handRaised', 'speaking', 'updatedAt']))
+                         );
+
+        allow delete: if isSignedIn() && isValidId(roomId) && isValidId(participantUid) &&
+                         (request.auth.uid == participantUid || isRoomModerator(roomId) || isAdmin());
+      }
+    }
+
+    // Strictly owner-only notifications
+    match /notifications/{notificationId} {
+      allow get: if isSignedIn() && isValidId(notificationId) && resource.data.userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isSignedIn() && isValidId(notificationId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'category', 'titleHi', 'titleEn', 'bodyHi', 'bodyEn', 'read', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'category', 'titleHi', 'titleEn', 'bodyHi', 'bodyEn', 'read', 'targetType', 'targetId', 'createdAt', 'updatedAt']) &&
+                       isValidNotification(incoming());
+
+      allow update: if isSignedIn() && isValidId(notificationId) &&
+                       isValidNotification(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       resource.data.userId == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(notificationId) && resource.data.userId == request.auth.uid;
+    }
+
+    match /reports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) &&
+                    (resource.data.reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() &&
+                     (resource.data.reporterId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(reportId) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       !('reviewedBy' in incoming()) &&
+                       incoming().keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'details', 'status', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['reporterId', 'targetType', 'targetId', 'communityId', 'reason', 'details', 'status', 'createdAt', 'updatedAt']) &&
+                       isValidReport(incoming());
+
+      allow update: if isSignedIn() && isValidId(reportId) &&
+                       isAdmin() &&
+                       isValidReport(incoming()) &&
+                       incoming().reporterId == existing().reporterId &&
+                       incoming().targetType == existing().targetType &&
+                       incoming().targetId == existing().targetId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedBy', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(reportId) && isAdmin();
+    }
+
+    match /moderation_actions/{actionId} {
+      allow get: if isSignedIn() && isValidId(actionId) &&
+                    (resource.data.moderatorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.moderatorId == request.auth.uid || isAdmin());
+
+      allow create: if isSignedIn() && isValidId(actionId) &&
+                       incoming().moderatorId == request.auth.uid &&
+                       incoming().keys().hasAll(['moderatorId', 'moderatorName', 'targetType', 'targetId', 'actionType', 'reason', 'createdAt']) &&
+                       incoming().keys().hasOnly(['moderatorId', 'moderatorName', 'targetType', 'targetId', 'communityId', 'actionType', 'reason', 'reportId', 'createdAt']) &&
+                       isValidModerationAction(incoming()) &&
+                       (
+                         isAdmin() ||
+                         ('communityId' in incoming() && isCommunityModerator(incoming().communityId))
+                       );
+
+      allow update, delete: if isSignedIn() && isValidId(actionId) && isAdmin();
+    }
+  }
+}

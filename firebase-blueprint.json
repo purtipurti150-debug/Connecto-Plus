@@ -1,0 +1,249 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Connecto Plus user community profile (non-PII).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "handle": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarKey": { "type": "string" },
+        "bio": { "type": "string" },
+        "bioVisible": { "type": "boolean" },
+        "ageConfirmed": { "type": "boolean" },
+        "language": { "type": "string", "enum": ["hi", "en"] },
+        "interests": { "type": "array" },
+        "profileCompleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Client submits FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "handle", "displayName", "avatarKey", "bioVisible", "ageConfirmed", "language", "profileCompleted", "createdAt", "updatedAt"]
+    },
+    "UserPrivateSettings": {
+      "title": "UserPrivateSettings",
+      "description": "Owner-only private account settings, notification preferences, privacy toggles, and blocked users.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "notifyCommunities": { "type": "boolean" },
+        "notifyMessages": { "type": "boolean" },
+        "notifyModeration": { "type": "boolean" },
+        "allowVoiceInvites": { "type": "boolean" },
+        "discoverableInCommunities": { "type": "boolean" },
+        "blockedUserIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "notifyCommunities", "notifyMessages", "notifyModeration", "allowVoiceInvites", "discoverableInCommunities", "blockedUserIds", "updatedAt"]
+    },
+    "Community": {
+      "title": "Community",
+      "description": "Topic-based community space with bilingual metadata and moderators.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "nameHi": { "type": "string" },
+        "nameEn": { "type": "string" },
+        "descriptionHi": { "type": "string" },
+        "descriptionEn": { "type": "string" },
+        "category": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["public", "private"] },
+        "status": { "type": "string", "enum": ["active", "suspended"] },
+        "bannerKey": { "type": "string" },
+        "memberCount": { "type": "integer" },
+        "moderatorUids": { "type": "array" },
+        "guidelinesHi": { "type": "string" },
+        "guidelinesEn": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "nameHi", "nameEn", "descriptionHi", "descriptionEn", "category", "visibility", "status", "bannerKey", "memberCount", "moderatorUids", "createdAt", "updatedAt"]
+    },
+    "CommunityMember": {
+      "title": "CommunityMember",
+      "description": "Membership record linking a user to a community with role and moderation status.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "handle": { "type": "string" },
+        "avatarKey": { "type": "string" },
+        "role": { "type": "string", "enum": ["owner", "moderator", "member"] },
+        "status": { "type": "string", "enum": ["active", "muted", "banned"] },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["communityId", "userId", "displayName", "handle", "avatarKey", "role", "status", "joinedAt", "updatedAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Real-time community group chat message.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string" },
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderAvatarKey": { "type": "string" },
+        "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["text", "system"] },
+        "status": { "type": "string", "enum": ["active", "removed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["communityId", "senderId", "senderName", "senderAvatarKey", "text", "messageType", "status", "createdAt", "updatedAt"]
+    },
+    "VoiceRoom": {
+      "title": "VoiceRoom",
+      "description": "Moderated live voice room metadata.",
+      "type": "object",
+      "properties": {
+        "communityId": { "type": "string" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "titleHi": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "topicHi": { "type": "string" },
+        "topicEn": { "type": "string" },
+        "status": { "type": "string", "enum": ["live", "scheduled", "ended"] },
+        "locked": { "type": "boolean" },
+        "speakerLimit": { "type": "integer" },
+        "participantCount": { "type": "integer" },
+        "moderatorUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["communityId", "hostId", "hostName", "titleHi", "titleEn", "status", "locked", "speakerLimit", "participantCount", "moderatorUids", "createdAt", "updatedAt"]
+    },
+    "VoiceParticipant": {
+      "title": "VoiceParticipant",
+      "description": "Participant state in a moderated voice room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "avatarKey": { "type": "string" },
+        "role": { "type": "string", "enum": ["host", "moderator", "speaker", "listener"] },
+        "muted": { "type": "boolean" },
+        "handRaised": { "type": "boolean" },
+        "speaking": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomId", "userId", "displayName", "avatarKey", "role", "muted", "handRaised", "speaking", "joinedAt", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "User notification item for community, message, and moderation updates.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["community", "message", "moderation"] },
+        "titleHi": { "type": "string" },
+        "titleEn": { "type": "string" },
+        "bodyHi": { "type": "string" },
+        "bodyEn": { "type": "string" },
+        "read": { "type": "boolean" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "titleHi", "titleEn", "bodyHi", "bodyEn", "read", "createdAt", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User-submitted safety or abuse report.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetType": { "type": "string", "enum": ["user", "message", "community", "voice_room"] },
+        "targetId": { "type": "string" },
+        "communityId": { "type": "string" },
+        "reason": { "type": "string", "enum": ["spam", "harassment", "hate_speech", "misinformation", "unsafe_content", "other"] },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "reviewing", "resolved", "dismissed"] },
+        "reviewedBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "ModerationAction": {
+      "title": "ModerationAction",
+      "description": "Audit log of moderator and admin actions.",
+      "type": "object",
+      "properties": {
+        "moderatorId": { "type": "string" },
+        "moderatorName": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "communityId": { "type": "string" },
+        "actionType": { "type": "string", "enum": ["warn", "mute", "remove_message", "suspend_room", "ban_user", "dismiss_report"] },
+        "reason": { "type": "string" },
+        "reportId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["moderatorId", "moderatorName", "targetType", "targetId", "actionType", "reason", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Verified platform administrator record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Platform administrators collection."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile documents."
+    },
+    "/users/{userId}/private/{settingId}": {
+      "schema": { "$ref": "#/entities/UserPrivateSettings" },
+      "description": "Owner-only private settings and blocked users."
+    },
+    "/communities/{communityId}": {
+      "schema": { "$ref": "#/entities/Community" },
+      "description": "Communities catalog and metadata."
+    },
+    "/community_members/{membershipId}": {
+      "schema": { "$ref": "#/entities/CommunityMember" },
+      "description": "Community memberships with roles."
+    },
+    "/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/Message" },
+      "description": "Group chat messages."
+    },
+    "/voice_rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/VoiceRoom" },
+      "description": "Moderated voice rooms."
+    },
+    "/voice_rooms/{roomId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/VoiceParticipant" },
+      "description": "Live voice room participants."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "User notifications."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Safety and abuse reports."
+    },
+    "/moderation_actions/{actionId}": {
+      "schema": { "$ref": "#/entities/ModerationAction" },
+      "description": "Moderation audit log."
+    }
+  }
+}

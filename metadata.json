@@ -1,0 +1,6 @@
+{
+  "name": "Connecto Plus",
+  "description": "Connecto Plus — Bilingual (Hindi/English) social community app with real-time group messaging, moderated voice rooms, and safety-first moderation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
