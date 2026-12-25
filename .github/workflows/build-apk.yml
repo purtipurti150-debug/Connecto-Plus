@@ -30,6 +30,50 @@ jobs:
         run: |
           sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
 
+      - name: Create non-production Firebase configuration
+        run: |
+          cat > app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "connecto-plus-offline-demo",
+              "storage_bucket": "connecto-plus-offline-demo.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.connectoplus.vkmrqp"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "offline-demo.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "offline-demo-no-backend"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "offline-demo.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
