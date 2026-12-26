@@ -21,7 +21,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Configure Android SDK and accept licenses
+      - name: Configure Android SDK and install platform 37
         run: |
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
@@ -32,10 +32,21 @@ jobs:
           fi
           if [ -n "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --sdk_root="$SDK_DIR" "platform-tools" "platforms;android-37.0" "build-tools;37.0.0"
           else
             mkdir -p "$SDK_DIR/licenses"
             printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee" > "$SDK_DIR/licenses/android-sdk-license"
             printf "\n84831b9409646a918e30573bab4c9c91346d8abd" > "$SDK_DIR/licenses/android-sdk-preview-license"
+          fi
+
+      - name: Ensure google-services.json exists for CI build
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          elif [ ! -f app/google-services.json ]; then
+            python3 -c 'import json; cfg={"project_info":{"project_number":"000000000000","project_id":"connecto-plus-offline-demo","storage_bucket":"connecto-plus-offline-demo.appspot.com"},"client":[{"client_info":{"mobilesdk_app_id":"1:000000000000:android:0000000000000000","android_client_info":{"package_name":"com.aistudio.connectoplus.vkmrqp"}},"oauth_client":[{"client_id":"offline-demo.apps.googleusercontent.com","client_type":3}],"api_key":[{"current_key":"offline-demo-no-backend"}],"services":{"appinvite_service":{"other_platform_oauth_client":[{"client_id":"offline-demo.apps.googleusercontent.com","client_type":3}]}}}],"configuration_version":"1"}; open("app/google-services.json","w").write(json.dumps(cfg,indent=2))'
           fi
 
       - name: Restore or generate debug keystore
@@ -61,7 +72,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build Debug APK
-        run: ./gradlew :app:assembleDebug --stacktrace
+        run: ./gradlew --no-daemon :app:assembleDebug
 
       - name: Upload Debug APK Artifact
         uses: actions/upload-artifact@v4
